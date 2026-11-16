@@ -1,0 +1,5 @@
+name: astrbot_plugin_usage
+desc: LLM 用量记账（缓存命中率 / token / 费用）
+version: 1.0.0
+author: dafeiyu
+repo: ""

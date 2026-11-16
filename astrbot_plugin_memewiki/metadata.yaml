@@ -1,0 +1,7 @@
+name: memewiki
+display_name: 梗百科
+desc: 6696 条网络梗/黑话词库，问梗时自动查好再回，也能自己调工具查
+version: 1.0.0
+author: dafeiyu
+repo: https://github.com/
+astrbot_version: ">=4.17.0"

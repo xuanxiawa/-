@@ -1,0 +1,38 @@
+{
+  "api_key": {
+    "type": "string",
+    "description": "画图服务的 API Key",
+    "hint": "默认走硅基流动（https://cloud.siliconflow.cn/i/ 注册后在「API 密钥」里建）。填了才能画；空着时她只会说「还没解锁画笔」。",
+    "default": ""
+  },
+  "base_url": {
+    "type": "string",
+    "description": "接口地址（OpenAI 兼容）",
+    "hint": "默认 https://api.siliconflow.cn/v1 。换服务商只改这一行 + 下面的模型名。",
+    "default": "https://api.siliconflow.cn/v1"
+  },
+  "model": {
+    "type": "string",
+    "description": "模型名",
+    "hint": "硅基流动可用 Kwai-Kolors/Kolors（便宜、中文提示词友好）或 black-forest-labs/FLUX.1-schnell。别填错大小写。",
+    "default": "Kwai-Kolors/Kolors"
+  },
+  "steps": {
+    "type": "int",
+    "description": "采样步数",
+    "hint": "默认 25。调低更快，调高质量好一点。",
+    "default": 25
+  },
+  "cfg_scale": {
+    "type": "float",
+    "description": "提示词贴合度",
+    "hint": "默认 7.5。太高画面容易发死，太低不听话。",
+    "default": 7.5
+  },
+  "timeout": {
+    "type": "int",
+    "description": "单张超时（秒）",
+    "hint": "默认 180。云端排队时可能慢一点。",
+    "default": 180
+  }
+}

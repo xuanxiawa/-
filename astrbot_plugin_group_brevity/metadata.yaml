@@ -1,0 +1,7 @@
+name: astrbot_plugin_group_brevity
+display_name: 群聊防刷屏
+desc: 群聊里把一次回复并成一条（最多两三句），别拆成四五条刷屏
+version: 1.0.0
+author: dafeiyu
+repo: https://github.com/
+astrbot_version: ">=4.17.0"

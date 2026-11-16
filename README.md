@@ -5,20 +5,24 @@ AstrBot 上运行的「大肥鱼」QQ 机器人插件合集（自写部分）。
 ## 目录结构
 
 ```
-插件/
-├─ plugins/                 # 自写插件（每个是一个 AstrBot 插件）
-│  ├─ astrbot_plugin_heart         好感度 / 心情 / 日记 / 主动
-│  ├─ astrbot_plugin_dafeiyu_soul  心智 / 记忆 / 梗库
-│  ├─ astrbot_plugin_watchalong    陪看 B 站
-│  ├─ astrbot_plugin_stickers      表情包
-│  ├─ ...
-├─ scripts/release.ps1      # 发版脚本
-├─ 发布新版本.bat           # 双击发版
-├─ CHANGELOG.md             # 变更日志
-└─ VERSION                  # 当前版本号
+D:\大肥鱼-data\plugins\        # 仓库根 = AstrBot 的 data\plugins 联接目标
+├─ astrbot_plugin_heart/       # 好感度 / 心情 / 日记 / 主动
+├─ astrbot_plugin_dafeiyu_soul/ # 心智 / 记忆 / 梗库
+├─ astrbot_plugin_watchalong/   # 陪看 B 站
+├─ astrbot_plugin_stickers/     # 表情包
+├─ ...（共 41 个插件，第三方也收）
+├─ scripts/release.ps1         # 发版脚本
+├─ docs/插件约定.md            # 插件开发约定
+├─ dsh/README.md               # DSH 插件存放规则
+├─ 发布新版本.bat              # 双击发版
+├─ CHANGELOG.md                # 变更日志
+├─ VERSION                     # 当前版本号
+└─ 说明.md                     # 目录迁移与运行环境说明
 ```
 
-第三方插件（`astrbot_plugin_group_chat_plus`、`astrbot_plugin_meme_manager`）不纳入本仓库。
+**2026-11-16 结构变更**：仓库根从「插件/」上移到 `D:\大肥鱼-data\plugins`（`D:\AstrBot\bot\data\plugins` 是指向它的 Junction），插件从 `plugins/` 子目录移到根，省一层嵌套。
+
+第三方插件（`astrbot_plugin_group_chat_plus`、`astrbot_plugin_meme_manager`、`astrbot_plugin_media_parser` 等）**也全量入库**——2026-11-16 起不再排除，只为留一份可读的备份。
 
 ## 版本管理
 
@@ -108,3 +112,5 @@ git 是便携版，装在 `D:\tools\git`（没有装进系统 PATH）。
 
 - `astrbot-env/`、`python/`、`whisper-model/` 等运行环境目录已在 `.gitignore` 排除，不会进仓库
 - 机器人运行时产生的数据在 `D:\AstrBot\bot\data`，也不在本仓库
+- `.bak-*` 备份文件、`__pycache__` 已在 `.gitignore` 排除
+- **2026-11-16 恢复说明**：本仓库在 11-06 DSH 更新事故后与本地脱节（最后一次提交停在 11-03），11-16 重新接回；接回时 29 个共有插件全部有改动、新增 12 个插件，详见 CHANGELOG 的 v0.2.0

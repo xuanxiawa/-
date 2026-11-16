@@ -1,0 +1,7 @@
+name: astrbot_plugin_lyrics
+display_name: astrbot_plugin_lyrics
+desc: 源码由会话日志还原；metadata.yaml 为 2026-11-06 事故后补写
+version: 1.0.0
+author: dafeiyu
+repo: https://github.com/
+astrbot_version: ">=4.17.0"

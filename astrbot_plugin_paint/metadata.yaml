@@ -1,0 +1,11 @@
+name: astrbot_plugin_paint
+display_name: 大肥鱼的画笔
+short_desc: 一句话出图：接云端 OpenAI 兼容的 images/generations（默认硅基流动），画完直接发进聊天。
+desc: 给风铃一支画笔。她可以直接调 draw_picture 把一句话画成图发到聊天里，也可以手动 /画。不依赖本机显卡，走云端接口；没配 api_key 时会明说没解锁，不会静默失败。
+version: v0.1.0
+author: dafeiyu
+repo: ""
+astrbot_version: ">=4.16,<5"
+support_platforms:
+  - aiocqhttp
+  - qq_official

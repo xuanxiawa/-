@@ -1,0 +1,72 @@
+{
+    "peak_windows": {
+        "description": "高峰时间段",
+        "type": "string",
+        "hint": "逗号分隔的 HH:MM-HH:MM。默认按 DeepSeek 2026-08 起的峰谷价：工作日 09:00-12:00、14:00-18:00。跨天写法 23:00-02:00 也支持。",
+        "default": "09:00-12:00,14:00-18:00"
+    },
+    "weekdays_only": {
+        "description": "只在工作日降频",
+        "type": "bool",
+        "hint": "按 DeepSeek 现行规则，周末全天按闲时价，所以默认周末不降。关掉则每天都按峰段降。",
+        "default": true
+    },
+    "peak_probability": {
+        "description": "高峰时的群聊概率",
+        "type": "float",
+        "hint": "群聊增强平时是 0.9。0.18 约等于九成普通消息不再进决策 AI；想温和一点填 0.3，想接近静默填 0.05。@、引用回复、关键词不受这个值影响。",
+        "slider": {
+            "min": 0.0,
+            "max": 1.0,
+            "step": 0.01
+        },
+        "default": 0.18
+    },
+    "disable_frequency_adjuster": {
+        "description": "高峰时暂停频率动态调整器",
+        "type": "bool",
+        "hint": "这个功能每 3 分钟自己调一次 LLM，还会把概率往回拉；峰时暂停既省 token 又防止把 0.18 顶回去。闲时自动恢复。",
+        "default": true
+    },
+    "cap_boosts": {
+        "description": "峰时压住其他概率加成",
+        "type": "bool",
+        "hint": "群聊增强在每次回复后会把概率临时抬到 0.7（持续 180 秒），兴趣话题再额外 +0.35。开启后峰时给最终概率加一个 0.18 的硬上限，这些加成顶不上去；@、引用回复、关键词仍然不受影响。",
+        "default": true
+    },
+    "cap_boosts": {
+        "description": "峰时压住其他概率加成",
+        "type": "bool",
+        "hint": "群聊增强在每次回复后会把概率临时抬到 0.7（持续 180 秒），兴趣话题再额外 +0.35。开启后峰时给最终概率加一个 0.18 的硬上限，这些加成顶不上去；@、引用回复、关键词仍然不受影响。",
+        "default": true
+    },
+    "always_reply_when_quoted": {
+        "description": "被引用回复时照常回",
+        "type": "bool",
+        "hint": "群聊增强只把 At 当\"点名\"，引用她的消息仍会走概率。开启后，高峰时检测到有人引用她的话，直接放行。@ 和关键词本来就不受影响。",
+        "default": true
+    },
+    "skip_dates": {
+        "description": "额外跳过的日期",
+        "type": "string",
+        "hint": "逗号分隔的 YYYY-MM-DD，例如法定节假日。这些日期全天按闲时处理。留空即可。",
+        "default": ""
+    },
+    "tick_seconds": {
+        "description": "检查间隔（秒）",
+        "type": "int",
+        "hint": "每隔多久看一次时间。30 秒足够；改成 10 秒切换会更准，代价可忽略。",
+        "slider": {
+            "min": 10,
+            "max": 300,
+            "step": 10
+        },
+        "default": 30
+    },
+    "dry_run": {
+        "description": "空跑模式",
+        "type": "bool",
+        "hint": "只写日志和 /峰谷 状态，不改实际概率。第一次上线建议先开一天，确认时间点对了再关。",
+        "default": false
+    }
+}

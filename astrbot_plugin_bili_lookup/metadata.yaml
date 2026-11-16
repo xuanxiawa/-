@@ -1,0 +1,7 @@
+name: bili_lookup
+display_name: B站信息
+desc: 让 AI 能读取 B 站视频的标题、简介、UP 主、热评和弹幕
+version: 1.0.0
+author: dafeiyu
+repo: https://github.com/
+astrbot_version: ">=4.17.0"

@@ -1,0 +1,6 @@
+name: astrbot_plugin_douyin_eye
+display_name: 抖音的眼睛
+desc: 抖音分享链接 → 下载视频 → 抽帧看懂，让她聊自己的想法（不转发视频）
+version: 1.0.0
+author: dafeiyu
+astrbot_version: ">=4.17.0"

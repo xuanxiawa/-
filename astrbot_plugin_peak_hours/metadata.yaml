@@ -1,0 +1,7 @@
+name: astrbot_plugin_peak_hours
+display_name: 峰谷调光器
+desc: token 高峰时段降低群聊主动接话概率；@、引用回复、关键词照常，私聊不动
+version: 1.0.1
+author: dafeiyu
+repo: https://github.com/
+astrbot_version: ">=4.17.0"

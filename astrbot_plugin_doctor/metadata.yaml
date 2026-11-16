@@ -1,0 +1,7 @@
+name: doctor
+display_name: 体检
+desc: 把踩过的坑写成检查：注入预算恒等式 / 假情绪 / 心情自洽 / 梗库重复 / 人格工具名 / 缓存 / 语音后端 / DSH cookie
+version: 1.1.0
+author: dafeiyu
+repo: https://github.com/
+astrbot_version: ">=4.17.0"

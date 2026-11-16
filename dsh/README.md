@@ -7,7 +7,7 @@
 
 | 路径 | 是什么 | 现在怎么用 |
 |---|---|---|
-| `dsh\dsh-tts-bridge\` | 朗读桥 1.2.9（DSH 插件包，MIT，第三方） | DSH profile 用 `file:D:/大肥鱼/插件/dsh/dsh-tts-bridge` 依赖它 |
+| `dsh\dsh-tts-bridge\` | 朗读桥 1.2.9（DSH 插件包，MIT，第三方） | DSH profile 用 `file:D:/大肥鱼-data/dsh-plugins/dsh-tts-bridge` 依赖它 |
 | `dsh\bin\windows-mcp.exe` | computer-use MCP 的可执行入口 | `cordis.patch.yml` 里的 `mcp-windows` 条目调用它 |
 | `dsh\uv-tools\windows-mcp\` | 上面那个 exe 的 Python 3.14 venv（uv 管） | 不要手删；删了 exe 就跑不起来 |
 
@@ -18,12 +18,12 @@
 ### 1) DSH 插件包（界面插件 / bundle）
 
 ```powershell
-# 1. 把插件源码放进 D:\大肥鱼\插件\dsh\<包名>\
+# 1. 把插件源码放进 D:\大肥鱼-data\dsh-plugins\<包名>\
 # 2. 在 profile 里登记（会写进 package.json + 锁文件）
 $node='C:\Users\HONOR\.dsh\dsh-runtimes\dsh-primary-runtime\dependencies\node\bin\node.exe'
 $pnpm='C:\Users\HONOR\.dsh\dsh-runtimes\dsh-primary-runtime\dependencies\pnpm\bin\pnpm.mjs'
 Set-Location 'C:\Users\HONOR\.dsh\profiles\desktop'
-& $node $pnpm add 'file:D:/大肥鱼/插件/dsh/<包名>'
+& $node $pnpm add 'file:D:/大肥鱼-data/dsh-plugins/<包名>'
 ```
 
 再把 `<包名>` 加进 `C:\Users\HONOR\.dsh\profiles\desktop\package.json` 的
@@ -32,8 +32,8 @@ Set-Location 'C:\Users\HONOR\.dsh\profiles\desktop'
 ### 2) MCP 服务器（Python 那类）
 
 ```powershell
-$env:UV_TOOL_DIR     = 'D:\大肥鱼\插件\dsh\uv-tools'
-$env:UV_TOOL_BIN_DIR = 'D:\大肥鱼\插件\dsh\bin'
+$env:UV_TOOL_DIR     = 'D:\大肥鱼-data\dsh-plugins\uv-tools'
+$env:UV_TOOL_BIN_DIR = 'D:\大肥鱼-data\dsh-plugins\bin'
 & "$env:USERPROFILE\.local\bin\uv.exe" tool install <包名> --python 3.14
 ```
 
@@ -45,7 +45,7 @@ $env:UV_TOOL_BIN_DIR = 'D:\大肥鱼\插件\dsh\bin'
   config:
     serverName: <名字>          # 工具名会变成 mcp__<名字>__<工具>
     transport: stdio
-    command: 'D:\大肥鱼\插件\dsh\bin\<可执行文件>.exe'
+    command: 'D:\大肥鱼-data\dsh-plugins\bin\<可执行文件>.exe'
     args: [serve]
 ```
 
@@ -54,11 +54,11 @@ $env:UV_TOOL_BIN_DIR = 'D:\大肥鱼\插件\dsh\bin'
 - **DSH 那边不认这个目录**：它认的是 `C:\Users\HONOR\.dsh\profiles\desktop\` 里的
   `package.json`（依赖 + bundles）和 `cordis.patch.yml`（MCP 条目）。这里的文件只是"真实存放位置"。
 - 朗读桥的**浏览器扩展**要在 Edge 里单独加载，路径：
-  `D:\大肥鱼\插件\dsh\dsh-tts-bridge\extension`
+  `D:\大肥鱼-data\dsh-plugins\dsh-tts-bridge\extension`
 - 朗读桥没发 npm，丢了就重新下：
 
 ```powershell
-Set-Location 'D:\大肥鱼\插件\dsh'
+Set-Location 'D:\大肥鱼-data\dsh-plugins'
 curl.exe -L -o tts.zip 'https://codeload.github.com/Yuuyuko-uu/dsh-tts-bridge/tar.gz/refs/heads/main'
 ```
 

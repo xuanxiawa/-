@@ -8,9 +8,9 @@ gpt-sovits/
 .venv/
 venv/
 
-# ---- 第三方插件（各自有仓库，不纳入）----
-plugins/astrbot_plugin_group_chat_plus/
-plugins/astrbot_plugin_meme_manager/
+# ---- 第三方插件 ----
+# 2026-11-16 起改为全量入库（主人要求「都进入，以便之后读取」），
+# 第三方插件也一起备份，不再排除。
 
 # ---- DSH 插件（第三方包 + 运行时，不入库）----
 dsh/dsh-tts-bridge/
