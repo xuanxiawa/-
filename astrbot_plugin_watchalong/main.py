@@ -305,8 +305,8 @@ class WatchAlong(Star):
         while True:
             try:
                 await asyncio.sleep(60)
-                hwnd, title = foreground_title()
-                if not is_bili(title):
+                hwnd, title, pname, exe = foreground_window()
+                if not is_bili(title, pname, exe):
                     stable = 0
                     last_seen_title = ""
                     continue
