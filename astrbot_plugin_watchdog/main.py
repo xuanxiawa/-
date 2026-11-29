@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import asyncio
 import io
+import os
 import re
 import sqlite3
 import subprocess
@@ -20,6 +21,10 @@ from astrbot.api.event import filter
 from astrbot.api.star import Context, Star, register
 
 _LOG = r"D:\AstrBot\watchdog.log"
+# 2026-11-29：风控期标志。guardian 早就认它（见 bot-guardian.ps1 第 175/224 行），
+# 但 watchdog 之前不看，导致「停了 NapCat 又被 watchdog 60 秒内拉起来」。
+# 存在时：6099 没监听也不拉起，只在第一次变化时记一行日志。
+_NOAUTO_FLAG = r"D:\AstrBot\napcat-noautorestart.flag"
 _NOTIFY = r"D:\AstrBot\notify-offline.ps1"
 _WSCRIPT = r"C:\Windows\System32\wscript.exe"
 _PS = r"C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe"
@@ -111,6 +116,7 @@ class Watchdog(Star):
         self._last_notify = 0.0
         self._down_since = 0.0
         self._bg_tasks: list = []
+        self._flag_noted = False
 
     def _keep_bg(self, coro, name: str):
         """后台循环必须存强引用，否则 asyncio 可能在 sleep 中途把它 GC 掉（坑 42）。"""
@@ -171,6 +177,14 @@ class Watchdog(Star):
                     last_clean = time.time()
                     await asyncio.to_thread(_strip_images)
                 if not _listening(6099):
+                    if os.path.exists(_NOAUTO_FLAG):
+                        if not self._flag_noted:
+                            _log("风控期：NapCat 未监听，不自动拉起（napcat-noautorestart.flag 存在）")
+                            self._flag_noted = True
+                        self._down_since = 0.0
+                        await asyncio.sleep(60)
+                        continue
+                    self._flag_noted = False
                     _log("NapCat 6099 未监听，拉起")
                     subprocess.Popen(
                         [_WSCRIPT, "//nologo", r"D:\AstrBot\start-napcat-hidden.vbs"],
