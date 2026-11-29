@@ -1,0 +1,20 @@
+{
+  "pushplus_token": {
+    "description": "PushPlus token（微信扫码登录 pushplus.plus 后获取）",
+    "type": "string",
+    "default": "",
+    "hint": "https://www.pushplus.plus/ 微信扫码登录 → 发送消息 → 复制 token；不配就一直提示「没配 token」"
+  },
+  "daily_limit": {
+    "description": "每天最多碰几次",
+    "type": "int",
+    "default": 8,
+    "hint": "她主动 + 你叫的都算"
+  },
+  "cooldown_seconds": {
+    "description": "两次之间至少隔多少秒",
+    "type": "int",
+    "default": 120,
+    "hint": "防止连碰"
+  }
+}

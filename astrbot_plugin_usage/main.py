@@ -1,8 +1,9 @@
 """LLM 用量记账：把每次调用（含缓存命中）落到 output/logs/llm-usage.jsonl。
 
-为什么需要它：AstrBot 自带的 `provider_stats` 只在标准 agent 阶段写，
-QQ 私聊被 group_chat_plus 接管、说说/日记是插件直接调 provider，
-这两条路都不写，dashboard 里的命中率会冻住（2026-11-10 14:00 之后就这样）。
+为什么需要它：AstrBot 自带的 `provider_stats` 只覆盖 agent 阶段，
+说说/日记这类插件直接调 provider 的不进那张表，而且它不分来源、
+看不出是决策还是回复（2026-11-17 复核：它本身没停写，近 200 条 61.2%，
+与 llm-usage 一致；缺的是插件直调那几路）。
 """
 
 from __future__ import annotations

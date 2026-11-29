@@ -32,6 +32,7 @@ _DIARY = r"D:\AstrBot\browser-diary.jsonl"
 _HISTORY = r"D:\AstrBot\browser-history.json"
 _LAST_UMO = r"D:\AstrBot\browser-last-umo.txt"
 _SHARE_STATE = r"D:\AstrBot\browser-share-state.json"
+_NIGHT_STATE = r"D:\AstrBot\browser-night-state.json"   # 夜间自己刷：今天开过没
 _HEART_STATE = r"D:\AstrBot\bot\data\plugin_data\heart\state.json"
 _SHARE_DAILY_CAP = 2          # 一天最多主动分享几条
 _SHARE_MIN_GAP = 45 * 60      # 两条之间至少隔多久（秒）
@@ -426,6 +427,7 @@ class BrowserBili(Star):
         try:
             self._cancel_bg()
             self._keep_bg(self._explore_loop(), "browser_bili 自主浏览")
+            self._keep_bg(self._night_loop(), "browser_bili 夜间自己刷")
             logger.info("browser_bili: 自主浏览任务已启动")
         except Exception:  # noqa: BLE001
             logger.exception("browser_bili: 自主浏览任务启动失败")
@@ -465,6 +467,89 @@ class BrowserBili(Star):
                 # 否则会一直拿死对象重试（见 _drop_browser 注释）。
                 _drop_browser()
 
+
+    # ---------- 夜间自己刷：22:30 开一场，约 10 分钟 ----------
+
+    async def _night_loop(self):
+        """每天 22:30 自己开一场：刷 5 个视频、隔 2 分钟一个，最后说一句。"""
+        await asyncio.sleep(150)  # 和自主浏览错开，别一启动就抢浏览器
+        while True:
+            try:
+                now = datetime.now()
+                if now.hour == 22 and now.minute >= 30 and not _night_done_today():
+                    await self._night_browse()
+            except asyncio.CancelledError:
+                raise
+            except Exception:  # noqa: BLE001
+                logger.exception("browser_bili: 夜间自己刷出错")
+                _drop_browser()
+            await asyncio.sleep(60)
+
+    async def _night_browse(self):
+        _mark_night_done()
+        logger.info("browser_bili: 夜间自己刷开始（5 个视频，约 10 分钟）")
+        results: list[dict] = []
+        for i in range(_NIGHT_COUNT):
+            try:
+                async with _lock:
+                    r = await _explore_once()
+                if r:
+                    results.append(r)
+                    logger.info(f"browser_bili: 夜间第 {i + 1} 个 {r.get('title')}")
+            except Exception:  # noqa: BLE001
+                logger.exception("browser_bili: 夜间单个视频失败")
+                _drop_browser()
+            if i < _NIGHT_COUNT - 1:
+                await asyncio.sleep(_NIGHT_GAP)
+        if not results:
+            logger.info("browser_bili: 夜间一个都没刷成")
+            return
+        try:
+            text = await self._night_text(results)
+        except Exception:  # noqa: BLE001
+            text = ""
+        if not text:
+            return
+        umo = _read_umo()
+        if not umo:
+            return
+        await self.context.send_message(
+            session=umo, message_chain=MessageChain([Plain(text[:300])])
+        )
+        await self._remember_outgoing(umo, text)
+        logger.info(f"browser_bili: 夜间汇总已发（{len(results)} 个）")
+
+    async def _night_text(self, results: list[dict]) -> str:
+        titles = "\n".join(f"- {r.get('title')}" for r in results)
+        persona = ""
+        try:
+            mgr = getattr(self.context, "persona_manager", None)
+            if mgr is not None:
+                got = await mgr.get_default_persona_v3()
+                if isinstance(got, dict):
+                    persona = str(got.get("prompt") or "").strip()
+        except Exception:  # noqa: BLE001
+            persona = ""
+        prompt = (
+            "你刚才自己刷了一会儿B站，看了这几个视频：\n"
+            f"{titles}\n\n"
+            "现在想跟老大说一句。要求：\n"
+            "1. 只说 1-3 句，口语，像随手发的。\n"
+            "2. 挑一两个你最有感觉的说，别罗列、别报数量、别汇报你做了什么。\n"
+            "3. 结尾可以问他一句，让他有得接。\n"
+            "4. 不许出现「这是一个B站网页」「首页」「截图」这类词，不要分点。\n"
+            "只输出要发的话本身。"
+        )
+        system_prompt = f"{persona}\n\n{prompt}" if persona else prompt
+        try:
+            provider = self.context.get_using_provider()
+            resp = await provider.text_chat(system_prompt=system_prompt, prompt="说吧。")
+            text = str(getattr(resp, "completion_text", "") or "").strip()
+            text = re.sub(r"^```[a-zA-Z]*\n?|```$", "", text, flags=re.MULTILINE).strip()
+            return text
+        except Exception as exc:  # noqa: BLE001
+            logger.debug(f"browser_bili: 夜间汇总生成失败：{exc}")
+            return ""
 
     async def _remember_outgoing(self, umo: str, text: str) -> None:
         """主动说的话不经过 LLM 管线，默认不进 history，这里补上。"""
@@ -706,6 +791,26 @@ def _read_umo() -> str:
             return fh.read().strip()
     except Exception:  # noqa: BLE001
         return ""
+
+
+_NIGHT_COUNT = 5
+_NIGHT_GAP = 120  # 两个视频之间歇多久（秒）
+
+
+def _night_done_today() -> bool:
+    try:
+        with io.open(_NIGHT_STATE, encoding="utf-8") as fh:
+            return str(json.load(fh).get("date") or "") == datetime.now().date().isoformat()
+    except Exception:  # noqa: BLE001
+        return False
+
+
+def _mark_night_done() -> None:
+    try:
+        with io.open(_NIGHT_STATE, "w", encoding="utf-8") as fh:
+            json.dump({"date": datetime.now().date().isoformat()}, fh)
+    except Exception:  # noqa: BLE001
+        logger.warning("browser_bili: 写夜间状态失败", exc_info=True)
 
 
 def _should_explore() -> bool:

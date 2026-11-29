@@ -1,7 +1,7 @@
 name: astrbot_plugin_terraria
-display_name: astrbot_plugin_terraria
-desc: 源码由会话日志还原；metadata.yaml 为 2026-11-06 事故后补写
-version: 1.0.0
+display_name: 泰拉瑞亚（风铃自己玩）
+desc: 风铃通过 TerraBlind HTTP 操作游戏角色：看状态、走、砍树、挖矿、合成、传送、逃跑；支持连续采集、安全层、失败换目标、固定时段自玩、战报注入
+version: 2.1.0
 author: dafeiyu
 repo: https://github.com/
 astrbot_version: ">=4.17.0"

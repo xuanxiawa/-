@@ -135,6 +135,41 @@ def mood_label(
     return "委屈"
 
 
+def mood_by_score(score: float, energy: float = 1.0) -> str:
+    """只按情绪分取档，不让「乏 / 困」盖住它——给注入用。
+
+    mood_label 是「对外的嘴」：精力一低，开心也报成「有点乏」。注入要的是
+    「她心里到底什么滋味 + 身子怎么样」两层，所以这里只取情绪这一层，
+    允许「累但开心」同时成立。
+    """
+    score = clamp(score)
+    if score >= 0.82 and energy >= 0.55:
+        return "兴奋"
+    if score >= 0.68:
+        return "开心"
+    if score >= 0.45:
+        return "平静"
+    if score >= 0.34:
+        return "闷闷的"
+    if score >= 0.26:
+        return "有点难过"
+    return "委屈"
+
+
+def energy_label(energy: float, hour: float) -> str:
+    """精力的一句话：和「这个点该有多少」比，不报绝对值。"""
+    energy = clamp(energy)
+    target = max(0.05, energy_target(hour))
+    if is_sleepy(energy, hour):
+        return "困"
+    ratio = energy / target
+    if ratio < 0.55:
+        return "有点乏"
+    if ratio < 0.8:
+        return "还行"
+    return "有精神"
+
+
 def day_curve_points(step: float = 1.0):
     """给测试/调试用：一整天每小时的目标值。"""
     out = []

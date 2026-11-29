@@ -1,0 +1,6 @@
+name: astrbot_plugin_agent_notify
+display_name: agent_notify（外部程序 → QQ 通知桥）
+desc: 计划任务把一句话写进 D:\AstrBot\agent-notify\*.txt，插件轮询后发到主人私聊
+version: 1.0.0
+author: dafeiyu
+astrbot_version: ">=4.17.0"

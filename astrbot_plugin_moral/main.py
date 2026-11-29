@@ -398,7 +398,16 @@ class Moral(Star):
             if refs:
                 lines.append("【你记得自己错过的事】" + "；".join(refs))
                 lines.append("记住这些不是让你自责，是别在同一个地方再错一次。")
-            req.system_prompt = (req.system_prompt or "") + "\n\n" + "\n".join(lines)
+            # 2026-11-28：道德值/最近几条每轮都在变，拼在 system prompt 里会作废缓存前缀
+            _tail = "\n".join(lines)
+            try:
+                from astrbot.core.agent.message import TextPart as _TP
+            except Exception:  # noqa: BLE001
+                _TP = None
+            if _TP is not None:
+                req.extra_user_content_parts.append(_TP(text=_tail).mark_as_temp())
+            else:
+                req.system_prompt = (req.system_prompt or "") + "\n\n" + _tail
         except Exception:  # noqa: BLE001
             logger.debug("moral: 注入失败", exc_info=True)
 
@@ -416,7 +425,6 @@ class Moral(Star):
             if m:
                 data = _load()
                 _apply(data, "boundary", -2.0, f"回复里带了隐私（{m.group(0)[:8]}…）")
-                _add_reflection("boundary", -2.0, "回复里带了隐私", reply)
                 _add_reflection("boundary", -2.0, "回复里带了隐私", reply)
 
             if len(reply) < MIN_REPLY_LEN or reply in ("...", "…"):

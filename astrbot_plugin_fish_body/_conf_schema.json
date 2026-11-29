@@ -1,0 +1,64 @@
+{
+  "enable": {
+    "description": "启用身体状态（关闭后不衰减、不注入）",
+    "type": "bool",
+    "default": true
+  },
+  "private_only": {
+    "description": "只在私聊注入（群聊不提生理状态）",
+    "type": "bool",
+    "default": true
+  },
+  "inject_mode": {
+    "description": "注入模式",
+    "type": "string",
+    "default": "threshold",
+    "options": ["threshold", "always", "off"],
+    "labels": ["有事才注（省 token）", "每次都注", "不注入（只记状态）"]
+  },
+  "inject_cooldown_min": {
+    "description": "两次注入最小间隔（分钟）",
+    "type": "int",
+    "default": 30
+  },
+  "hunger_decay_per_h": {
+    "description": "饱食度每小时下降",
+    "type": "float",
+    "default": 3.2
+  },
+  "bladder_gain_per_h": {
+    "description": "尿意每小时上涨",
+    "type": "float",
+    "default": 5.5
+  },
+  "sleep_at_energy": {
+    "description": "heart 精力低于此值就自动睡着（0-1，0.08=8%）",
+    "type": "float",
+    "default": 0.08
+  },
+  "meal_limit": {
+    "description": "每日正餐上限（顿）",
+    "type": "int",
+    "default": 3
+  },
+  "cycle_len": {
+    "description": "生理周期天数",
+    "type": "int",
+    "default": 28
+  },
+  "period_len": {
+    "description": "经期持续天数",
+    "type": "int",
+    "default": 5
+  },
+  "bladder_away_min": {
+    "description": "去洗手间静默分钟数",
+    "type": "int",
+    "default": 4
+  },
+  "sleep_hours": {
+    "description": "一次睡几小时",
+    "type": "int",
+    "default": 7
+  }
+}

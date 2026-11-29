@@ -23,7 +23,7 @@ import time
 
 from astrbot.api import logger
 from astrbot.api.event import AstrMessageEvent, filter
-from astrbot.api.message_components import Image
+from astrbot.api.message_components import Image, Reply
 from astrbot.api.star import Context, Star, register
 
 PLATFORM_ID = "qq_dafeiyu"
@@ -102,8 +102,38 @@ def _images_of(event: AstrMessageEvent) -> list:
         return []
 
 
+def _quote_text(event: AstrMessageEvent) -> str:
+    """这条消息引用了谁、说了什么，转成一句放进合并文本。
+
+    2026-11-23：合并只拼 message_str，引用组件（Reply）会被丢掉——她只看到
+    「风铃真厉害」，不知道在夸什么，回「哈？我干啥了我」。合并前先把引用摘出来。
+    """
+    try:
+        for c in event.get_messages() or []:
+            if isinstance(c, Reply):
+                who = (getattr(c, "sender_nickname", "") or "").strip() or "对方"
+                body = (getattr(c, "message_str", "") or "").strip() or "（内容取不到）"
+                return f"[引用 {who}：{body}]"
+    except Exception:  # noqa: BLE001
+        return ""
+    return ""
+
+
 def _texts_of(buf: dict) -> list[str]:
     return [it["text"] for it in buf.get("items") or [] if it.get("text")]
+
+
+def _merged_texts(buf: dict) -> list[str]:
+    """图接手这一轮时用的文字列表：原 owner 那条的引用（如果有）排在最前。
+
+    2026-11-23：文字那条带着引用、后面又来张图，图接了这一轮，原来的
+    Reply 组件跟着被 stop 的事件一起没了 → 把引用摘出来跟过来。
+    """
+    texts = _texts_of(buf)
+    quote = buf.get("owner_quote_text")
+    if quote:
+        texts = [quote] + texts
+    return texts
 
 
 @register(
@@ -178,7 +208,7 @@ class PrivateDebounce(Star):
 
     # ---------- 后到的图接手这一轮 ----------
     async def _take_over(
-        self, event: AstrMessageEvent, buf: dict, umo: str, mid: str
+        self, event: AstrMessageEvent, buf: dict, umo: str, mid: str, extra_text: str = ""
     ) -> bool:
         """让后到的图当这一轮的发言人：文字并进来，图和文字一起看。
 
@@ -187,8 +217,8 @@ class PrivateDebounce(Star):
         """
         buf["owner"] = event
         buf["last"] = time.time()
-        buf["items"].append({"id": mid, "text": ""})
-        words = _texts_of(buf)
+        buf["items"].append({"id": mid, "text": extra_text})
+        words = _merged_texts(buf)
         event.message_str = "\n".join(words).strip()
         await self._wait_quiet(buf, event)
         if buf.get("owner") is not event:
@@ -203,7 +233,7 @@ class PrivateDebounce(Star):
                 self._buf.pop(umo, None)
             logger.info("debounce: 消息被撤回 / 清空，这轮不回")
             return True
-        words = _texts_of(buf)
+        words = _merged_texts(buf)
         event.message_str = "\n".join(words).strip()
         if self._buf.get(umo) is buf:
             self._buf.pop(umo, None)
@@ -223,7 +253,12 @@ class PrivateDebounce(Star):
             if text.startswith("/"):
                 return
             images = _images_of(event)
-            if not text and not images:
+            quote = _quote_text(event)
+            # 2026-11-23：引用也算内容，且合并时要把引用拼进文本——
+            # 只拼 message_str 的话，后到那条的 Reply 组件会被 stop_event 丢掉，
+            # owner 的消息链里没有引用，她就不知道在回哪句（12:11 那次「哈？我干啥了我」）。
+            merge_text = f"{quote}\n{text}".strip() if quote else text
+            if not merge_text and not images:
                 # 以前这里直接 return，消息石沉大海、日志一个字都没有（2026-11-13 审查发现：
                 # 19:20 那几条空消息就是这么消失的）。至少留一行证据。
                 logger.info(
@@ -238,13 +273,13 @@ class PrivateDebounce(Star):
             # 前面还有没发出去的话，而这条是图：交给这张图接手这一轮，
             # 文字并进来、图跟文字一起看，只回一次。
             if buf is not None and images and not text:
-                if await self._take_over(event, buf, umo, mid):
+                if await self._take_over(event, buf, umo, mid, merge_text):
                     return
                 buf = self._buf.get(umo)
 
             # 不是本轮的第一条：并进去，自己不再回
             if buf is not None:
-                buf["items"].append({"id": mid, "text": text})
+                buf["items"].append({"id": mid, "text": merge_text})
                 buf["last"] = time.time()
                 event.call_llm = True
                 event.stop_event()
@@ -257,6 +292,10 @@ class PrivateDebounce(Star):
                 "start": time.time(),
                 "cancelled": False,
                 "owner": event,
+                # 第一条就带引用：message_obj 里的 Reply 还在，交给 core 原生解析，
+                # 别把引用再拼一遍（会和 <Quoted Message> 重复）。但图接手时要跟过去。
+                "owner_quote": bool(quote),
+                "owner_quote_text": quote,
             }
             self._buf[umo] = buf
             # 他这条是不是「一口气讲一件事」里的一句
@@ -299,6 +338,11 @@ class PrivateDebounce(Star):
 
             merged = "\n".join(texts).strip()
             if not merged and not _images_of(event):
+                if buf.get("owner_quote"):
+                    # 只有一条纯引用、没有正文：不吞，交回 core 的原生引用解析，
+                    # 它会 get_msg 拉原文再拼 <Quoted Message>。
+                    logger.info("debounce: 纯引用，交给 core 处理")
+                    return
                 event.call_llm = True
                 event.stop_event()
                 logger.info("debounce: 这轮没有可回的内容")

@@ -45,6 +45,10 @@ except Exception:  # noqa: BLE001
 
 _DATA = os.path.join(get_astrbot_plugin_data_path(), "heart")
 _STATE = os.path.join(_DATA, "state.json")
+# 2026-11-21 睡眠联动：fish_body 的睡眠状态（heart 主动前读它，她睡就不搭话）
+_BODY_STATE = os.path.join(
+    get_astrbot_plugin_data_path(), "astrbot_plugin_fish_body", "state.json"
+)
 _DIARY = os.path.join(_DATA, "diary.jsonl")
 _EMO_LOG = os.path.join(_DATA, "emotions.jsonl")
 _UMO = os.path.join(_DATA, "umo.txt")
@@ -206,6 +210,7 @@ def _default_state() -> dict:
         "last_energy_ts": 0.0,
         "wake_day": "",
         "wake_count": 0,
+        "wake_ignored_streak": 0,
         "last_diary_ts": 0.0,
         "diary_day": "",
         "diary_count": 0,
@@ -221,27 +226,64 @@ WAKE_IDLE = 3600.0       # 1 小时内聊过就不打扰
 WAKE_COOLDOWN = 3600.0   # 两次主动至少隔 1 小时（只有真发出去才计时）
 WAKE_DAILY_MAX = 4       # 一天最多 4 条，防止他整天不在时刷屏
 WAKE_MUST_IDLE = 3 * 3600.0   # 三小时没说话就一定来找（2026-11-09 加：他抱怨「一直没主动」）
+# 2026-11-21 补三道（P0-3，来自群分享的「主动开口」九道闸门，只取能直接用的）：
+WAKE_WAIT_REPLY = 2 * 3600.0   # 上次主动后他还没回：至少等 2 小时再说，不追着说
+WAKE_IGNORED_MAX = 3           # 连续被晾 3 次 → 静默冷却
+WAKE_IGNORED_COOLDOWN = 4 * 3600.0
+WAKE_MOOD_FLOOR = 0.15         # 心情低于这个数就不掷骰子（三小时必来除外）
+
+
+def _body_sleeping() -> bool:
+    """fish_body 说她在睡吗（2026-11-21 睡眠联动）：读不到/没设就当没睡。"""
+    try:
+        with io.open(_BODY_STATE, encoding="utf-8") as fh:
+            d = json.load(fh)
+        until = str(d.get("sleeping_until") or "")
+        if not until:
+            return False
+        return datetime.now() < datetime.strptime(until, "%Y-%m-%d %H:%M:%S")
+    except Exception:  # noqa: BLE001
+        return False
 
 
 def _wake_gate(s: dict, now: float) -> tuple[bool, str, float]:
-    """要不要主动、不主动的理由、本次概率。纯函数，方便单测（check_wake_gate.py）。"""
+    """要不要主动、不主动的理由、本次概率。纯函数，方便单测（check_wake_gate.py）。
+
+    顺序（2026-11-21 调整）：时段 → 刚聊过 → 每日上限 → 三小时必来 →
+    等回音/冷却 → 连续被晾 → 情绪门槛 → 掷骰子。
+    三小时必来不受后面三道限制（2026-11-21 主人拍板：被晾只延长冷却，不取消必来）。
+    """
     hour = datetime.fromtimestamp(now).hour
     if not (9 <= hour < 24):
         return False, f"不在时段（{hour} 点）", 0.0
     idle = now - float(s.get("last_user_ts") or 0)
     if idle < WAKE_IDLE:
         return False, f"刚聊过 {idle / 60:.0f} 分钟", 0.0
-    cool = now - float(s.get("last_wake_ts") or 0)
-    if cool < WAKE_COOLDOWN:
-        return False, f"冷却中（{cool / 60:.0f} 分钟前主动过）", 0.0
     today = datetime.fromtimestamp(now).strftime("%Y-%m-%d")
     count = int(s.get("wake_count") or 0) if s.get("wake_day") == today else 0
     if count >= WAKE_DAILY_MAX:
         return False, f"今天已经主动 {count} 次", 0.0
-    p = 0.10 + (float(s.get("favor") or 0) / 100.0) * 0.35 + float(s.get("mood_score") or 0) * 0.25
     if idle >= WAKE_MUST_IDLE:
         # 三个小时没理她 = 她这一天基本没跟人说上话，别再掷骰子，直接来找
         return True, "他三小时没说话了，一定来找", 1.0
+    last_user = float(s.get("last_user_ts") or 0)
+    last_wake = float(s.get("last_wake_ts") or 0)
+    cool = now - last_wake
+    # ④ 等回音：上次主动之后他还没说过话 → 别连着自说自话
+    if last_wake > last_user:
+        if cool < WAKE_WAIT_REPLY:
+            return False, f"上次主动还没回音（{cool / 60:.0f} 分钟前），先等着", 0.0
+    elif cool < WAKE_COOLDOWN:
+        return False, f"冷却中（{cool / 60:.0f} 分钟前主动过）", 0.0
+    # ⑥ 连续被晾：晾了 3 次就安静一会儿（三小时必来已在上面对过）
+    streak = int(s.get("wake_ignored_streak") or 0)
+    if streak >= WAKE_IGNORED_MAX and cool < WAKE_IGNORED_COOLDOWN:
+        return False, f"连续被晾 {streak} 次，先安静会儿", 0.0
+    # ⑧ 情绪门槛：心情太低就不主动（不是必来的场合）
+    mood = float(s.get("mood_score") or 0.0)
+    if mood < WAKE_MOOD_FLOOR:
+        return False, f"心情太低（{mood:.2f}），不想先开口", 0.0
+    p = 0.10 + (float(s.get("favor") or 0) / 100.0) * 0.35 + float(s.get("mood_score") or 0) * 0.25
     return True, "可以主动", min(0.80, max(0.05, p))
 
 
@@ -297,6 +339,8 @@ def _wake_hint(kind: str, pending: list) -> str:
         return f"你之前说过要跟他说的：{text}"
     if kind == "想他":
         return "你有点想他了"
+    if kind == "累":
+        return "你今天力气花得有点多，想跟他说一句累——不是抱怨，是让他知道你今天的劲儿用在哪了"
     return "你就是突然想跟他说句话"
 
 
@@ -506,6 +550,61 @@ def _mood_label(s: dict, low: str = "") -> str:
     if score >= 0.26:
         return "有点难过"
     return "委屈"
+
+
+def _feel_and_body(s: dict, studio: str = "") -> tuple[str, str]:
+    """把状态拆成「心里」和「身子」两层，各带一句为什么。
+
+    以前只有一行「现在心情：有点乏」：情绪分 0.817（开心）只要精力低就被
+    标成乏，模型收到的是矛盾信号，索性哪层都不真。拆开后可以「累但开心」，
+    这是真人最像的地方，也是 2026-11-25 那轮本该有的样子。
+    """
+    score = float(s.get("mood_score") or 0.6)
+    energy = float(s.get("energy") or 0.75)
+    lt = time.localtime()
+    hour = lt.tm_hour + lt.tm_min / 60.0
+    if _mood is not None:
+        feel = _mood.mood_by_score(score, energy)
+        body = _mood.energy_label(energy, hour)
+    else:
+        feel = str(s.get("mood") or "平静")
+        body = "有点乏" if energy < 0.45 else ("还行" if energy < 0.75 else "有精神")
+    # 黏人是关系状态，不是情绪档，单独留一句
+    if str(s.get("mood")) == "黏人" and feel in ("平静", "开心"):
+        feel = "黏人"
+    why = ""
+    try:
+        ev = (s.get("emotions") or [])[-1]
+        cause = str(ev.get("cause") or "").strip()
+        if cause:
+            why = f"（{cause}）"
+    except Exception:  # noqa: BLE001
+        pass
+    if studio and "画室" in studio and body in ("有点乏", "困"):
+        body = f"{body}（画室那边耗的，还没回血）"
+    return feel + why, body
+
+
+def _voice_line(s: dict, feel: str, body: str) -> str:
+    """这一轮说话的样子：不是台词，是「情绪落到嘴上会变成什么样」。"""
+    tired = ("乏" in body) or ("困" in body)
+    if "困" in body:
+        return "困得有点糊，可以打错字、答非所问，别硬撑"
+    if tired:
+        if feel in ("开心", "兴奋", "黏人"):
+            return "句子短一截，回得慢一拍，但他说好玩的事还是会接一句，别冷着"
+        return "句子短，回得慢；他问才答，不主动起新话题"
+    if feel == "兴奋":
+        return "话比平时多，接话快，会追着问细节"
+    if feel == "开心":
+        return "话多，愿意扯闲篇，会接梗"
+    if feel == "黏人":
+        return "会想找他，多问一句「你在干嘛」，但别腻"
+    if feel == "闷闷的":
+        return "话少，不主动，等他先说；不想聊就回得短"
+    if feel in ("有点难过", "委屈"):
+        return "话更少，一句「没事」就停，不闹也不解释"
+    return "平常节奏，不刻意找话，也不冷着"
 
 
 def _recover_energy(s: dict) -> dict:
@@ -1052,10 +1151,14 @@ class Heart(Star):
             s = _state()
             lv = _favor_level(s["favor"])
             diary = _fresh_diary()[-2:]
+            _studio = _studio_line()
+            feel, body = _feel_and_body(s, _studio)
             block = [
                 "【你心里的状态】（不要报数值，用语气带出来）",
                 f"- 好感度 Lv.{lv}（基础印象，不影响你怎么表达喜欢）",
-                f"- 现在心情：{s['mood']}",
+                f"- 心里：{feel}",
+                f"- 身子：{body}",
+                f"- 这会儿说话的样子：{_voice_line(s, feel, body)}",
             ]
             if diary:
                 block.append("【你最近记的事】")
@@ -1064,11 +1167,14 @@ class Heart(Star):
                     if d.get("unsaid"):
                         line += f"（当时没说出口：{d['unsaid']}）"
                     block.append(line)
-            _studio = _studio_line()
             if _studio:
                 block.append("【画室这边】（这些都是你自己画的，不是别人的画室）")
                 block.append("- " + _studio)
             block.append(_self_look_line())
+            body_text = "\n".join(block)
+            if _budget is not None:
+                body_text = _budget.offer(req, "heart", body_text, audit_dir=_DATA)
+            tails = [body_text]
             wake = _recent_wake(s)
             if wake:
                 wtext = (
@@ -1077,7 +1183,7 @@ class Heart(Star):
                 )
                 if _budget is not None:
                     wtext = _budget.offer(req, "wake", wtext, audit_dir=_DATA)
-                block.append(wtext)
+                tails.append(wtext)
             pend = _active_promises(s)
             if pend:
                 ptext = (
@@ -1087,8 +1193,16 @@ class Heart(Star):
                 )
                 if _budget is not None:
                     ptext = _budget.offer(req, "promises", ptext, audit_dir=_DATA)
-                block.append(ptext)
-            req.system_prompt = (req.system_prompt or "") + "\n\n" + "\n".join(block)
+                tails.append(ptext)
+            # 2026-11-28：这几段每轮都在变（精力随时辰、主动说过的话是滚动列表），
+            # 拼进 system prompt 会让缓存前缀整段作废 → 改挂用户消息尾部、不进历史。
+            _tail = "\n\n".join(x for x in tails if x)
+            if _TextPart is not None:
+                req.extra_user_content_parts.append(
+                    _TextPart(text=_tail).mark_as_temp()
+                )
+            else:
+                req.system_prompt = (req.system_prompt or "") + "\n\n" + _tail
         except Exception:  # noqa: BLE001
             pass
 
@@ -1234,6 +1348,34 @@ class Heart(Star):
             logger.warning("heart: choose_painting_tool 写盘失败", exc_info=True)
             return f"没记成：{exc}"
 
+    async def _caption_painting(self, path: str) -> str:
+        """给刚发出去的画认一次图，让她知道自己发的是什么。
+
+        2026-11-17 的坑：show_painting 只把 PNG 甩出去，图和画面都不进上下文，
+        她手里只有「发过去了：《画名》」一句；过两轮用户引用这张图，她会说
+        「那不是我的画 这是你发的图吧」。这里补一次视觉描述。
+        """
+        try:
+            resp = await self.context.llm_generate(
+                chat_provider_id="zhipu_vision",
+                prompt=(
+                    "用一句话（40 字内）描述这张画：主体是谁、发色、眼睛颜色、服装、"
+                    "尾巴或最显眼的特征、主色调。只描述，不评价、不客套。"
+                ),
+                image_urls=[path],
+                temperature=0,
+                max_tokens=200,
+            )
+            text = (
+                getattr(resp, "completion_text", "")
+                or getattr(resp, "text", "")
+                or ""
+            ).strip()
+            return text[:120]
+        except Exception:  # noqa: BLE001
+            logger.debug("heart: 画作认图失败", exc_info=True)
+            return ""
+
     @llm_tool(name="show_painting")
     async def show_painting_tool(self, event: AstrMessageEvent, title: str = "") -> str:
         """把你画室里的成品发给他看。他说「给我看看」、你刚画完想给他看时用。
@@ -1274,7 +1416,15 @@ class Heart(Star):
             logger.warning("heart: show_painting 发图失败", exc_info=True)
             return f"图找着了，但没发出去：{exc}"
         logger.info(f"heart: 发了画室成品 {os.path.basename(path)}")
-        return f"发过去了：《{os.path.basename(path).replace('画室-完成-', '').rsplit('-', 1)[0]}》。"
+        title_now = os.path.basename(path).replace("画室-完成-", "").rsplit("-", 1)[0]
+        # 图发出去不会自动回流到她的上下文，不认一次她下一轮就不知道自己发了什么。
+        caption = await self._caption_painting(path)
+        if caption:
+            await self._remember_outgoing(
+                event.unified_msg_origin, f"（你刚发了一张画）《{title_now}》：{caption}"
+            )
+            return f"发过去了：《{title_now}》。这张画你看到的是：{caption}"
+        return f"发过去了：《{title_now}》。"
 
     @llm_tool(name="find_reference")
     async def find_reference_tool(self, event: AstrMessageEvent, keyword: str, take: str = "3") -> str:
@@ -1411,14 +1561,15 @@ class Heart(Star):
         s = _state()
         return (
             f"好感度 {s['favor']:.1f}（Lv.{_favor_level(s['favor'])}），"
-            f"心情 {s['mood']}，最近记的事 {len(_fresh_diary())} 条"
+            f"心情 {s['mood']}，精力 {float(s.get('energy') or 0):.0%}，"
         )
 
     @filter.command("好感")
     async def cmd_favor(self, event: AstrMessageEvent):
         s = _state()
         yield event.plain_result(
-            f"好感度 {s['favor']:.1f}/100 · Lv.{_favor_level(s['favor'])}｜心情：{s['mood']}"
+            f"好感度 {s['favor']:.1f}/100 · Lv.{_favor_level(s['favor'])}｜"
+            f"心情：{s['mood']}｜精力 {float(s.get('energy') or 0):.0%}"
         )
 
     @filter.command("日记")
@@ -1447,6 +1598,11 @@ class Heart(Star):
             try:
                 now = time.time()
                 s = _state()
+                if _body_sleeping():
+                    # 2026-11-21 睡眠联动：她睡了就别主动叫醒（heart 不存睡眠，读 fish_body）
+                    self._heartbeat(now, "她在睡（fish_body 睡眠联动），不主动")
+                    await asyncio.sleep(600)
+                    continue
                 ok, reason, p = _wake_gate(s, now)
                 if not ok:
                     self._heartbeat(now, reason)
@@ -1457,6 +1613,13 @@ class Heart(Star):
                     self._heartbeat(now, "发了" if sent else "掷中了但没发出去（不占冷却）")
                     if sent:
                         s = _state()
+                        # 2026-11-21：上一次主动之后他说过话没有——说过=没被晾，重置；没说=记一次
+                        prev_wake = float(s.get("last_wake_ts") or 0)
+                        if prev_wake:
+                            if float(s.get("last_user_ts") or 0) > prev_wake:
+                                s["wake_ignored_streak"] = 0
+                            else:
+                                s["wake_ignored_streak"] = int(s.get("wake_ignored_streak") or 0) + 1
                         s["last_wake_ts"] = now
                         today = datetime.now().strftime("%Y-%m-%d")
                         prev = int(s.get("wake_count") or 0) if s.get("wake_day") == today else 0
@@ -1616,9 +1779,13 @@ class Heart(Star):
         pending = _active_promises(s, days=0.5)  # 主动搭话只用 12 小时内的约定当由头
         diary = _fresh_diary()[-2:]
         kind = "随性"
+        idle_h = (time.time() - float(s.get("last_user_ts") or 0)) / 3600.0
+        tired_too_soon = time.time() - float(s.get("last_tired_wake_ts") or 0) < 12 * 3600
         if pending and random.random() < 0.45:
             kind = "约定"
-        elif time.time() - float(s.get("last_user_ts") or 0) > 7200:
+        elif idle_h > 1 and str(s.get("mood")) in ("有点乏", "困") and not tired_too_soon:
+            kind = "累"
+        elif idle_h > 2:
             kind = "想他"
         hint = _wake_hint(kind, pending)
         ctx = "\n".join(f"- {d.get('text','')}" for d in diary) or "（没什么特别的）"
@@ -1654,6 +1821,8 @@ class Heart(Star):
             await self.context.send_message(session=umo, message_chain=MessageChain([Plain(text)]))
             await self._remember_outgoing(umo, text)
             s["wake_log"] = (list(s.get("wake_log") or []) + [{"ts": time.time(), "text": text}])[-8:]
+            if kind == "累":
+                s["last_tired_wake_ts"] = time.time()
             _save(_STATE, s)
             await self._remember_outgoing(umo, text)
             if kind == "约定" and last_pend:

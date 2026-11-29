@@ -413,7 +413,6 @@ class WatchAlong(Star):
             )
             _log(f"comment sent: {text[:60]}")
             await self._remember_outgoing(umo, text[:200])
-            await self._remember_outgoing(umo, text[:200])
         except Exception:  # noqa: BLE001
             _log("comment send failed")
             return

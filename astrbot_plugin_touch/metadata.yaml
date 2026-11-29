@@ -1,0 +1,7 @@
+name: astrbot_plugin_touch
+display_name: 碰一下
+desc: 让风铃能「碰」到主人：PushPlus → 微信服务通知 → 华为手环震一下（手环没有开放马达接口，只能走通知链路；手机在使用中时不震）
+version: 1.0.0
+author: dafeiyu
+repo: https://github.com/
+astrbot_version: ">=4.17.0"

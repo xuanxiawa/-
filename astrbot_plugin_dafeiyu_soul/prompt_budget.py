@@ -33,18 +33,22 @@ from astrbot.api import logger
 # 2026-11-08：加长期档案 profile=400（→4620）、加约定 promises=150（→4770）
 # 2026-11-14：加 wake=150（她自己主动说过的话，→4920）。不加这块她会「不认账」：
 #             19:45 主动发的消息被 airz 压缩后，00:04 再被问起来就说「哪有什么要说的」。
+# 2026-11-21：加 body=120（fish_body 生理注入）。总预算仍 4920，由 soul 1200→1140、
+#             heart 800→740 各让 60。以前 fish_body 直接拼 system_prompt、不进预算，
+#             等于偷偷突破了 4920 上限（红线：新注入必须上账）。
 TOTAL_BUDGET = 4920
 
 # 每个来源的默认配额；soul 的易变段最重要，给得最多
 QUOTAS = {
-    "soul": 1200,
-    "heart": 800,
+    "soul": 1140,
+    "heart": 740,
     "shared": 900,
     "persona": 900,
     "memewiki": 420,
     "profile": 400,
     "promises": 150,
     "wake": 150,
+    "body": 120,
 }
 
 _ATTR_USED = "_dfy_tail_used"

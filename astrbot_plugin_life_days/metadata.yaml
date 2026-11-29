@@ -1,0 +1,7 @@
+name: astrbot_plugin_life_days
+display_name: 日子感
+desc: 每天 23:00 结算一次「今天」——主人做了什么、她自己的情绪与身体、天气；写进 life-state.json，并附在对话末尾让她知道又过了一天
+version: 1.0.0
+author: dafeiyu
+repo: https://github.com/
+astrbot_version: ">=4.17.0"

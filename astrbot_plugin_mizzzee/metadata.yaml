@@ -1,0 +1,7 @@
+name: astrbot_plugin_mizzzee
+display_name: 谜姬工作间
+desc: 让风铃能控制谜姬（MizzZee）：调 DSH 侧「谜姬工作间」的本地接口，开曲线 / 设强度 / 急停。当前是模拟后端，未接真机。
+version: 0.1.0
+author: dafeiyu
+repo: https://github.com/
+astrbot_version: ">=4.17.0"
