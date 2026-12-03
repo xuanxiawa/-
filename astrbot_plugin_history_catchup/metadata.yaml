@@ -1,0 +1,7 @@
+name: astrbot_plugin_history_catchup
+display_name: 上线补历史
+desc: NapCat 掉线期间的私聊，重连后补进会话上下文（只写记忆，不触发回复）
+version: 1.0.0
+author: dafeiyu
+repo: https://github.com/
+astrbot_version: ">=4.17.0"

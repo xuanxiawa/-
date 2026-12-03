@@ -1,0 +1,7 @@
+name: astrbot_plugin_tool_guard
+display_name: 工具面守卫
+desc: 群聊/非主人会话只给只读白名单工具（请求期默认拒绝），拒绝写审计日志
+version: 1.0.0
+author: dafeiyu
+repo: https://github.com/
+astrbot_version: ">=4.17.0"
