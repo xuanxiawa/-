@@ -276,6 +276,7 @@ from .utils.image_description_cache import (
 from .utils._session_guard import emit_plugin_metadata as _emit_fingerprint
 from .utils.content_filter import ContentFilterManager  # 🆕 v1.2.0: AI回复内容过滤器
 from .private_chat import PrivateChatMain  # 🆕 私信功能主处理模块
+from .closure_manager import ClosureManager  # 🆕 B4 收尾状态机（2026-12-03）
 
 
 @register(
@@ -1846,6 +1847,29 @@ class ChatPlus(Star):
         self.fatigue_closing_probability = max(
             0.0, min(1.0, config.get("fatigue_closing_probability", 0.3))
         )  # 疲劳收尾话语概率，限制在[0,1]
+
+        # === 🆕 B4 收尾状态机配置（2026-12-03） ===
+        # 一段对话自然结束后记一笔，冷却期内不硬接；下次开口把「上次说到哪」带进 prompt。
+        self.enable_conversation_closure = bool(
+            config.get("enable_conversation_closure", True)
+        )
+        try:
+            self.closure_cooldown_minutes = max(
+                1, min(180, int(config.get("closure_cooldown_minutes", 20) or 20))
+            )
+        except (TypeError, ValueError):
+            self.closure_cooldown_minutes = 20
+        try:
+            self.closure_ttl_hours = max(
+                1, min(168, int(config.get("closure_ttl_hours", 24) or 24))
+            )
+        except (TypeError, ValueError):
+            self.closure_ttl_hours = 24
+        ClosureManager.configure(
+            enabled=self.enable_conversation_closure,
+            cooldown_minutes=self.closure_cooldown_minutes,
+            ttl_hours=self.closure_ttl_hours,
+        )
 
         # 验证概率降低幅度的递增关系
         if (
@@ -9573,6 +9597,34 @@ class ChatPlus(Star):
                 f"【等同@消息】判断: {'是' if should_treat_as_at else '否'} (is_at={is_at_message}, has_keyword={has_trigger_keyword})"
             )
 
+        # 🆕 B4 收尾状态机：冷却期内的提问/@/关键词先 reopen，不依赖概率闸门。
+        # 否则概率没通过时 reopen 永远走不到，提问会被和闲聊一起拦掉（2026-12-03 实测发现）。
+        if not is_private and self.enable_conversation_closure:
+            try:
+                _early_closure_key = ProbabilityManager.get_chat_key(
+                    platform_name, is_private, chat_id
+                )
+                if await ClosureManager.is_closed(_early_closure_key):
+                    _early_closure_text = (
+                        MessageCleaner.extract_raw_message_from_event(
+                            event, self_id=str(event.get_self_id())
+                        )
+                        or event.get_message_str()
+                        or ""
+                    )
+                    if (
+                        is_at_message
+                        or has_trigger_keyword
+                        or ClosureManager.is_question_or_request(_early_closure_text)
+                    ):
+                        await ClosureManager.reopen(
+                            _early_closure_key, "提问/@/关键词（概率闸门前）"
+                        )
+            except Exception as _early_closure_err:
+                logger.warning(
+                    f"[收尾状态机] 概率闸门前 reopen 判断失败: {_early_closure_err}"
+                )
+
         # 🆕 v1.2.0: 步骤2.7: 表情包检测（在概率判断前检测，用于概率衰减和标记注入）
         # ⚠️ 平台限制：仅支持 QQ 平台（NapCat/Lagrange/aiocqhttp等OneBot协议）
         is_emoji_message = False
@@ -10144,6 +10196,32 @@ class ChatPlus(Star):
                 original_message_text=original_message_text,
                 pending_cooldown_context=pending_cooldown_context,
             )
+
+        # 🆕 B4 收尾状态机：收盘冷却期内不硬接（提问/@/关键词例外，并自动 reopen）
+        # 位置在决策闸门之后：只有本来会回复的消息才会被这里拦，消息仍走下方缓存路径，不丢。
+        if should_reply and not is_private and self.enable_conversation_closure:
+            try:
+                _closure_key = ProbabilityManager.get_chat_key(
+                    platform_name, is_private, chat_id
+                )
+                if await ClosureManager.is_closed(_closure_key):
+                    _closure_gate_text = original_message_text or message_text or ""
+                    if (
+                        is_at_message
+                        or has_trigger_keyword
+                        or ClosureManager.is_question_or_request(_closure_gate_text)
+                    ):
+                        await ClosureManager.reopen(_closure_key, "提问/@/关键词")
+                    else:
+                        should_reply = False
+                        logger.info(
+                            f"🌙 [收尾状态机] 会话 {_closure_key} 收盘冷却中且非提问/@/关键词，"
+                            f"这条不接（消息进缓存）: {_closure_gate_text[:60]}"
+                        )
+            except Exception as _closure_gate_err:
+                logger.warning(
+                    f"[收尾状态机] 闸门判断失败（不影响主流程）: {_closure_gate_err}"
+                )
 
         if not should_reply:
             try:
@@ -10994,6 +11072,32 @@ class ChatPlus(Star):
                     f"  ✅ 已追加插件静态指令到 system_prompt，长度: {len(plugin_static_instructions)} 字符"
                 )
 
+        # 🆕 B4 收尾状态机：把「上次说到哪」挂到用户消息尾部（临时、不进历史）。
+        # 只做群聊；私聊的注入在 heart 的 on_llm_request(-140) 里。
+        if self.enable_conversation_closure and not event.is_private_chat():
+            try:
+                _closure_chat_key = ProbabilityManager.get_chat_key(
+                    event.get_platform_name(),
+                    False,
+                    str(event.get_group_id() or ""),
+                )
+                _closure_hint = await ClosureManager.get_hint(_closure_chat_key)
+                if _closure_hint:
+                    _base_prompt = req.prompt if isinstance(req.prompt, str) else ""
+                    req.prompt = (
+                        f"{_base_prompt}\n\n{_closure_hint}"
+                        if _base_prompt
+                        else _closure_hint
+                    )
+                    logger.info(
+                        f"🌙 [收尾状态机] 已向群聊 prompt 注入 resume_hint"
+                        f"（{len(_closure_hint)} 字符，会话 {_closure_chat_key}）"
+                    )
+            except Exception as _closure_hint_err:
+                logger.warning(
+                    f"[收尾状态机] 注入 resume_hint 失败（不影响主流程）: {_closure_hint_err}"
+                )
+
         # 🔧 修复：注入 Skills 提示词，避免插件接管 LLM 请求后丢失技能识别
         # 原因：插件通过 event.request_llm() 创建的 ProviderRequest 没有 conversation 对象，
         # 导致框架的 _ensure_persona_and_skills() 跳过执行，Skills 提示词不会被注入。
@@ -11412,6 +11516,39 @@ class ChatPlus(Star):
         except Exception as e:
             logger.error(f"[装饰阶段] 去重处理失败: {e}", exc_info=True)
 
+    async def _closure_maybe_close(self, event, platform_name, is_private, chat_id):
+        """B4：回复发出去之后，判断这条对话是不是自然收尾了。
+
+        - 只认「显式结束语 且 非提问/求助」；误判时冷却最多 20 分钟，代价可控。
+        - 私聊也记录（供 heart 注入 resume_hint），但闸门只拦群聊。
+        """
+        text = (event.message_str or "").strip()
+        if not text or not ClosureManager.should_close(text):
+            return
+        chat_key = ProbabilityManager.get_chat_key(platform_name, is_private, chat_id)
+        if await ClosureManager.is_recently_closed(chat_key, within=60):
+            return
+        hint = ""
+        try:
+            history = ContextManager.get_history_messages(event, 8)
+            hint = ClosureManager.build_hint(
+                history,
+                self_id=str(event.get_self_id()),
+                current_text=text,
+            )
+        except Exception as e:
+            logger.warning(f"[收尾状态机] 读取历史生成 resume_hint 失败: {e}")
+        await ClosureManager.close(
+            chat_key,
+            hint=hint,
+            reason="farewell",
+            last_user_text=text,
+        )
+        logger.info(
+            f"🌙 [收尾状态机] 会话 {chat_key} 自然收尾，冷却 "
+            f"{self.closure_cooldown_minutes} 分钟；resume_hint={hint[:80]}"
+        )
+
     @filter.after_message_sent()
     async def after_message_sent(self, event: AstrMessageEvent):
         """
@@ -11431,6 +11568,18 @@ class ChatPlus(Star):
 
             # 🔧 修复：使用processing_id作为键进行检查
             message_id = self._get_processing_id(event)
+
+            # 🆕 B4 收尾状态机：回复发出后判断是否自然收尾。
+            # 群聊 + 私聊都记录；私聊只记录/注入，不拦消息（主人 2026-12-03 定）。
+            if self.enable_conversation_closure:
+                try:
+                    await self._closure_maybe_close(
+                        event, platform_name, is_private, str(chat_id)
+                    )
+                except Exception as _closure_err:
+                    logger.warning(
+                        f"[收尾状态机] 收盘判定失败（不影响主流程）: {_closure_err}"
+                    )
 
             # 🔒 使用锁保护检查和删除操作，避免与并发检测冲突
             async with self.concurrent_lock:

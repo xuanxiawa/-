@@ -2330,6 +2330,15 @@ class ProactiveChatManager:
         state = cls.get_chat_state(chat_key)
         current_time = time.time()
 
+        # 🆕 B4 收尾状态机（2026-12-03）：收盘冷却中不主动接话
+        try:
+            from ..closure_manager import ClosureManager
+
+            if ClosureManager.is_closed_now(chat_key):
+                return False, "收尾冷却中"
+        except Exception:
+            pass
+
         # 0. 🆕 检查群聊白名单
         if not cls.is_group_enabled(chat_key):
             return False, "当前群聊不在白名单中"
@@ -3040,6 +3049,18 @@ class ProactiveChatManager:
             plugin_instance: 插件实例（ChatPlus实例）
             chat_key: 群聊唯一标识
         """
+        # 🆕 B4：收盘冷却中不主动开口（双保险，should_trigger_proactive_chat 里已查同步版）
+        try:
+            from ..closure_manager import ClosureManager
+
+            if await ClosureManager.is_closed(chat_key):
+                logger.info(
+                    f"[收尾状态机] 群{chat_key} 收盘冷却中，跳过主动对话"
+                )
+                return
+        except Exception:
+            pass
+
         try:
             logger.info(f"✨ [主动对话触发] 群{chat_key} - 开始生成主动话题")
 

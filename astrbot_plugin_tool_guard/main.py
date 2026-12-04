@@ -38,6 +38,10 @@ PLATFORM_ID = "qq_dafeiyu"
 _DEFAULT_ALLOWLIST = Path(r"D:\大肥鱼-data\output\tools\tool-allowlist.json")
 _DEFAULT_AUDIT = Path(r"D:\大肥鱼-data\output\logs\tool-guard.jsonl")
 _OWNER_TTL = 300.0
+# 审计日志按大小轮转（2026-12-04 收尾）：单文件 5 MB，保留 .1 ~ .3 三份。
+# 不按天切，避免依赖日期格式；文件名始终是 tool-guard.jsonl。
+LOG_MAX_BYTES = 5 * 1024 * 1024
+LOG_KEEP = 3
 
 
 def _now_iso() -> str:
@@ -66,6 +70,7 @@ class ToolGuard(Star):
         self._owner_ids: set[str] = set()
         self._last_audit: dict[tuple, float] = {}
         self._last_err_ts: float = 0.0
+        self._rotate_err_ts: float = 0.0
         self._load_warned = False
 
     # ---------- allowlist ----------
@@ -192,10 +197,46 @@ class ToolGuard(Star):
         }
         try:
             self.audit_path.parent.mkdir(parents=True, exist_ok=True)
+            self._rotate_audit_log()
             with self.audit_path.open("a", encoding="utf-8") as f:
                 f.write(json.dumps(rec, ensure_ascii=False) + "\n")
         except Exception:  # noqa: BLE001
             logger.debug("tool_guard: 写审计日志失败", exc_info=True)
+
+    def _rotate_audit_log(self) -> None:
+        """按大小轮转审计日志：tool-guard.jsonl → .1 → .2 → .3，最旧一份删除。
+
+        轮转失败不影响审计主流程：只 warning（5 分钟最多一次），写入继续。
+        """
+        try:
+            p = self.audit_path
+            if not p.exists():
+                return
+            try:
+                size = p.stat().st_size
+            except OSError:
+                return
+            if size < LOG_MAX_BYTES:
+                return
+            # 超过保留份数的最旧那份先删
+            oldest = p.with_name(p.name + f".{LOG_KEEP}")
+            if oldest.exists():
+                try:
+                    oldest.unlink()
+                except OSError as e:
+                    logger.warning(f"tool_guard: 删除最旧审计日志失败（不影响轮转）：{oldest}（{e}）")
+            # 依次后移：.2→.3、.1→.2，当前→.1
+            for i in range(LOG_KEEP - 1, 0, -1):
+                src = p.with_name(p.name + f".{i}")
+                if src.exists():
+                    src.replace(p.with_name(p.name + f".{i + 1}"))
+            p.replace(p.with_name(p.name + ".1"))
+            logger.info(f"tool_guard: 审计日志已轮转（原 {size} 字节 → {p.name}.1）")
+        except Exception as e:  # noqa: BLE001
+            now = time.time()
+            if now - self._rotate_err_ts >= 300:
+                self._rotate_err_ts = now
+                logger.warning(f"tool_guard: 审计日志轮转失败（不影响审计写入）：{e}")
 
     @staticmethod
     def _safe(event: AstrMessageEvent, method: str) -> str:

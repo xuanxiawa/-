@@ -1717,43 +1717,6 @@ class DafeiyuSoul(Star):
     async def inject_volatile(self, event: AstrMessageEvent, req: ProviderRequest) -> None:
         """易变段拼在当前用户消息末尾：前缀（工具+人格+历史）保持不变，缓存才吃得下。"""
         try:
-            # ---- 临时探针 BEGIN（缓存诊断 2026-11-28，定位完删除）----
-            try:
-                import hashlib as _hl
-                import json as _json
-
-                _ctx = list(getattr(req, "contexts", None) or [])
-                _sys = req.system_prompt or ""
-                _tools = 0
-                _ft = getattr(req, "func_tool", None)
-                if _ft is not None and getattr(_ft, "tools", None):
-                    _tools = len(_ft.tools)
-                _probe = {
-                    "ts": time.strftime("%Y-%m-%d %H:%M:%S"),
-                    "sys_len": len(_sys),
-                    "sys_md5": _hl.md5(_sys.encode("utf-8", "ignore")).hexdigest()[:10],
-                    "sys_tail": _sys[-200:],
-                    "sys_head": _sys[:60],
-                    "sys_chunks": [
-                        _hl.md5(_sys[i:i + 1000].encode("utf-8", "ignore")).hexdigest()[:8]
-                        for i in range(0, len(_sys), 1000)
-                    ],
-                    "prompt_len": len(req.prompt) if isinstance(req.prompt, str) else -1,
-                    "ctx_n": len(_ctx),
-                    "ctx_chars": sum(len(str(x)) for x in _ctx),
-                    "ctx_lens": [len(str(x)) for x in _ctx[:6]],
-                    "tools": _tools,
-                    "parts": len(getattr(req, "extra_user_content_parts", None) or []),
-                }
-                with open(
-                    r"D:\大肥鱼-data\data\plugin_data\dafeiyu_soul\cache-probe.jsonl",
-                    "a",
-                    encoding="utf-8",
-                ) as _f:
-                    _f.write(_json.dumps(_probe, ensure_ascii=False) + "\n")
-            except Exception:
-                pass
-            # ---- 临时探针 END ----
             text = (event.message_str or "").strip()
             block = self.soul.prompt_block_volatile(text, group=self._group_ctx(event))
             hint = _image_turn_hint(event, req)

@@ -45,6 +45,46 @@ except Exception:  # noqa: BLE001
 
 _DATA = os.path.join(get_astrbot_plugin_data_path(), "heart")
 _STATE = os.path.join(_DATA, "state.json")
+
+
+def _closure_hint(sender_id, platform_name=""):
+    """B4（2026-12-03）：读 gcp 收尾状态，给私聊一句「上次说到哪」。
+
+    只读、不写、不拦消息——私聊只做注入（主人定的）。
+    """
+    try:
+        if not sender_id:
+            return ""
+        path = os.path.join(
+            get_astrbot_plugin_data_path(),
+            "astrbot_plugin_group_chat_plus",
+            "closure_state.json",
+        )
+        if not os.path.exists(path):
+            return ""
+        with io.open(path, "r", encoding="utf-8") as fh:
+            data = json.load(fh)
+        conv = (data or {}).get("conversations") or {}
+        plat = (platform_name or "aiocqhttp").strip() or "aiocqhttp"
+        entry = None
+        for key in (f"{plat}_private_{sender_id}", f"private_{sender_id}"):
+            if isinstance(conv.get(key), dict):
+                entry = conv[key]
+                break
+        if not entry:
+            return ""
+        closed_at = float(entry.get("closed_at") or 0)
+        if not closed_at or time.time() - closed_at > 24 * 3600:
+            return ""
+        hint = str(entry.get("resume_hint") or "").strip()
+        if not hint:
+            return ""
+        return (
+            "【上次说到哪】（你们上一次聊天的落点，接着聊时自然带出来，"
+            "别当成任务清单念）\n" + hint
+        )
+    except Exception:  # noqa: BLE001
+        return ""
 # 2026-11-21 睡眠联动：fish_body 的睡眠状态（heart 主动前读它，她睡就不搭话）
 _BODY_STATE = os.path.join(
     get_astrbot_plugin_data_path(), "astrbot_plugin_fish_body", "state.json"
@@ -1153,7 +1193,12 @@ class Heart(Star):
             diary = _fresh_diary()[-2:]
             _studio = _studio_line()
             feel, body = _feel_and_body(s, _studio)
+            # 2026-12-03：样子段挪到最前。prompt_budget._cut() 从**尾巴**截断，
+            # 原先放在最后 → 每轮整段 165 字被砍（近 7 天 308 条里 300 条差 165，其余 8 条没砍），
+            # 2026-11-14 加的那条「别按左右猜谁是谁」从没真正进过提示词。
+            # 放最前之后，超配额时先砍画室/日记，样子段永远保住。见 d298。
             block = [
+                _self_look_line(),
                 "【你心里的状态】（不要报数值，用语气带出来）",
                 f"- 好感度 Lv.{lv}（基础印象，不影响你怎么表达喜欢）",
                 f"- 心里：{feel}",
@@ -1170,11 +1215,27 @@ class Heart(Star):
             if _studio:
                 block.append("【画室这边】（这些都是你自己画的，不是别人的画室）")
                 block.append("- " + _studio)
-            block.append(_self_look_line())
             body_text = "\n".join(block)
             if _budget is not None:
                 body_text = _budget.offer(req, "heart", body_text, audit_dir=_DATA)
             tails = [body_text]
+            # 2026-12-03 B4：私聊接上「上次说到哪」（只注入、不拦消息）
+            try:
+                if event is not None and event.is_private_chat():
+                    _hint = _closure_hint(
+                        event.get_sender_id(), event.get_platform_name()
+                    )
+                    if _hint:
+                        if _budget is not None:
+                            _hint = _budget.offer(
+                                req, "closure", _hint, audit_dir=_DATA
+                            )
+                        tails.append(_hint)
+                        logger.info(
+                            f"heart: 私聊已注入收尾 resume_hint（{len(_hint)} 字符）"
+                        )
+            except Exception:  # noqa: BLE001
+                pass
             wake = _recent_wake(s)
             if wake:
                 wtext = (
